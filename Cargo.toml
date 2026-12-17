@@ -1,0 +1,14 @@
+[package]
+name = "taskboard-desktop"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+chrono = "0.4"
+notify = "8"
+rusqlite = { version = "0.37", features = ["backup", "bundled"] }
+slint = "1.18"
+uuid = { version = "1", features = ["v4"] }
+
+[build-dependencies]
+slint-build = "1.18"

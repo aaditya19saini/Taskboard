@@ -1,0 +1,321 @@
+import { LineEdit, ScrollView, TextEdit } from "std-widgets.slint";
+
+export struct TaskCard {
+    id: string,
+    title: string,
+    details: string,
+    priority: string,
+    project: string,
+    due-date: string,
+}
+
+export struct HistoryRow {
+    task-title: string,
+    summary: string,
+    occurred-at: string,
+}
+
+export global ThemeColors {
+    in-out property <color> background: #22221b;
+    in-out property <color> foreground: #dcd9d6;
+    in-out property <color> accent: #36a166;
+    in-out property <color> outline: #5f9182;
+    in-out property <color> muted: #b9b7ae;
+    in-out property <color> accent-foreground: #22221b;
+    in-out property <color> priority-high: #ba6236;
+    in-out property <color> priority-medium: #a5980d;
+    in-out property <color> priority-low: #7d9726;
+    in-out property <color> done: #36a166;
+}
+
+export global Api {
+    pure callback make-transfer(string) -> data-transfer;
+    pure callback read-transfer(data-transfer) -> string;
+    callback move-task(string, string);
+    callback select-task(string);
+}
+
+component TaskColumn inherits Rectangle {
+    in property <string> heading;
+    in property <string> status;
+    in property <[TaskCard]> tasks;
+
+    background: drop_area.contains-drag ? ThemeColors.accent.transparentize(0.88) : #ffffff08;
+    border-color: ThemeColors.outline;
+    border-width: 1px;
+    border-radius: 10px;
+
+    VerticalLayout {
+        padding: 10px;
+        spacing: 8px;
+
+        Text {
+            text: root.heading;
+            color: ThemeColors.foreground;
+            font-size: 16px;
+            font-weight: 600;
+        }
+
+        Rectangle { height: 1px; background: ThemeColors.outline; opacity: 0.55; }
+
+        ScrollView {
+            vertical-stretch: 1;
+            vertical-scrollbar-policy: as-needed;
+            VerticalLayout {
+                spacing: 8px;
+                for task in root.tasks: TaskCardView { task: task; }
+            }
+        }
+    }
+
+    drop_area := DropArea {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        can-drop(event) => Api.read-transfer(event.data) != "" ? DragAction.move : DragAction.none;
+        dropped(event) => {
+            Api.move-task(Api.read-transfer(event.data), root.status);
+            return event.proposed-action;
+        }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "Taskboard";
+    width: 1360px;
+    height: 860px;
+    min-width: 960px;
+    min-height: 620px;
+    background: ThemeColors.background;
+
+    in-out property <[TaskCard]> inbox-tasks;
+    in-out property <[TaskCard]> do-tasks;
+    in-out property <[TaskCard]> next-tasks;
+    in-out property <[TaskCard]> waiting-tasks;
+    in-out property <[TaskCard]> later-tasks;
+    in-out property <[TaskCard]> done-tasks;
+    in-out property <[TaskCard]> dropped-tasks;
+    in-out property <[HistoryRow]> history-rows;
+    in-out property <bool> history-visible: false;
+    in-out property <string> summary-label: "";
+    in-out property <string> error-message: "";
+    in-out property <string> edit-id: "";
+    in-out property <string> edit-title: "";
+    in-out property <string> edit-details: "";
+    in-out property <string> edit-priority: "M";
+    in-out property <string> edit-project: "";
+    in-out property <string> edit-due-date: "";
+    callback add-task(string);
+    callback save-task(string, string, string, string, string, string);
+    callback cancel-edit();
+    callback open-history();
+    callback open-board();
+    callback backup();
+    callback search-changed(string);
+
+    VerticalLayout {
+        padding: 18px;
+        spacing: 14px;
+
+        HorizontalLayout {
+            spacing: 12px;
+            Text {
+                text: "Taskboard";
+                color: ThemeColors.foreground;
+                font-size: 26px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+            Text {
+                text: root.summary-label;
+                color: ThemeColors.muted;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            LineEdit {
+                width: 220px;
+                placeholder-text: "Search tasks";
+                edited(text) => root.search-changed(text);
+            }
+            new_task := LineEdit {
+                width: 230px;
+                placeholder-text: "New task · press Enter";
+                accepted(text) => {
+                    root.add-task(text);
+                    self.text = "";
+                }
+            }
+            ActionButton {
+                label: "Add";
+                activated => {
+                    root.add-task(new_task.text);
+                    new_task.text = "";
+                }
+            }
+            ActionButton { label: "Backup"; activated => root.backup(); }
+            ActionButton { label: "History"; visible: !root.history-visible; activated => root.open-history(); }
+            ActionButton { label: "Board"; visible: root.history-visible; activated => root.open-board(); }
+        }
+
+        Text {
+            text: root.error-message;
+            color: ThemeColors.accent;
+            font-size: 12px;
+            visible: root.error-message != "";
+        }
+
+        Rectangle {
+            visible: root.edit-id != "" && !root.history-visible;
+            height: root.edit-id != "" ? 168px : 0px;
+            background: #ffffff08;
+            border-color: ThemeColors.outline;
+            border-width: 1px;
+            border-radius: 10px;
+            VerticalLayout {
+                padding: 10px;
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    LineEdit { width: 360px; placeholder-text: "Title"; text <=> root.edit-title; }
+                    LineEdit { width: 180px; placeholder-text: "Area / project"; text <=> root.edit-project; }
+                    LineEdit { width: 90px; placeholder-text: "H / M / L"; text <=> root.edit-priority; }
+                    LineEdit { width: 130px; placeholder-text: "YYYY-MM-DD"; text <=> root.edit-due-date; }
+                }
+                TextEdit {
+                    height: 56px;
+                    placeholder-text: "Notes";
+                    text <=> root.edit-details;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Rectangle { horizontal-stretch: 1; }
+                    ActionButton {
+                        width: 78px;
+                        label: "Save";
+                        activated => root.save-task(root.edit-id, root.edit-title, root.edit-details, root.edit-priority, root.edit-project, root.edit-due-date);
+                    }
+                    ActionButton { label: "Cancel"; activated => root.cancel-edit(); }
+                }
+            }
+        }
+
+        ScrollView {
+            visible: !root.history-visible;
+            vertical-stretch: 1;
+            horizontal-scrollbar-policy: as-needed;
+            HorizontalLayout {
+                spacing: 10px;
+                width: 1670px;
+                TaskColumn { width: 228px; height: 100%; heading: "Inbox"; status: "inbox"; tasks: root.inbox-tasks; }
+                TaskColumn { width: 228px; height: 100%; heading: "Do"; status: "do"; tasks: root.do-tasks; }
+                TaskColumn { width: 228px; height: 100%; heading: "Next"; status: "next"; tasks: root.next-tasks; }
+                TaskColumn { width: 228px; height: 100%; heading: "Waiting"; status: "waiting"; tasks: root.waiting-tasks; }
+                TaskColumn { width: 228px; height: 100%; heading: "Later"; status: "later"; tasks: root.later-tasks; }
+                TaskColumn { width: 228px; height: 100%; heading: "Done"; status: "done"; tasks: root.done-tasks; }
+                TaskColumn { width: 228px; height: 100%; heading: "Dropped"; status: "dropped"; tasks: root.dropped-tasks; }
+            }
+        }
+
+        ScrollView {
+            visible: root.history-visible;
+            vertical-stretch: 1;
+            vertical-scrollbar-policy: as-needed;
+            VerticalLayout {
+                width: 100%;
+                spacing: 8px;
+                for event in root.history-rows: Rectangle {
+                    width: 100%;
+                    min-height: 64px;
+                    background: #ffffff08;
+                    border-color: ThemeColors.outline;
+                    border-width: 1px;
+                    border-radius: 8px;
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 4px;
+                        Text { text: event.task-title + " · " + event.summary; color: ThemeColors.foreground; font-size: 14px; wrap: word-wrap; }
+                        Text { text: event.occurred-at; color: ThemeColors.muted; font-size: 11px; }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component ActionButton inherits FocusScope {
+    in property <string> label;
+    callback activated();
+    width: 70px;
+    height: 38px;
+    accessible-role: button;
+    accessible-label: root.label;
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: ThemeColors.accent;
+        border-radius: 7px;
+        border-color: ThemeColors.foreground;
+        border-width: root.has-focus ? 2px : 0px;
+        Text {
+            text: root.label;
+            color: ThemeColors.accent-foreground;
+            font-size: 13px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        TouchArea {
+            width: parent.width;
+            height: parent.height;
+            clicked => root.activated();
+        }
+    }
+    KeyBinding { keys: @keys(Return); activated => root.activated(); }
+    KeyBinding { keys: @keys(Space); activated => root.activated(); }
+}
+
+component TaskCardView inherits FocusScope {
+    in property <TaskCard> task;
+    accessible-role: button;
+    accessible-label: root.task.title;
+    width: 206px;
+    height: card.height;
+    card := Rectangle {
+        width: parent.width;
+        height: content.height + 50px;
+        background: ThemeColors.background;
+        border-color: root.has-focus ? ThemeColors.accent : #ffffff18;
+        border-width: root.has-focus ? 2px : 1px;
+        border-radius: 8px;
+        content := VerticalLayout {
+            x: 10px;
+            y: 10px;
+            width: parent.width - 20px;
+            spacing: 5px;
+            Text { text: root.task.title; color: ThemeColors.foreground; font-size: 14px; font-weight: 600; wrap: word-wrap; }
+            Text { text: root.task.project; color: ThemeColors.muted; font-size: 12px; wrap: word-wrap; visible: root.task.project != ""; }
+            Text { text: root.task.details; color: ThemeColors.muted; font-size: 12px; wrap: word-wrap; visible: root.task.details != ""; }
+            HorizontalLayout {
+                spacing: 8px;
+                Text { text: root.task.priority; color: root.task.priority == "H" ? ThemeColors.priority-high : root.task.priority == "L" ? ThemeColors.priority-low : ThemeColors.priority-medium; font-size: 11px; font-weight: 700; }
+                Text { text: root.task.due-date; color: ThemeColors.muted; font-size: 11px; }
+            }
+        }
+        DragArea {
+            width: parent.width;
+            height: parent.height;
+            data: Api.make-transfer(root.task.id);
+            allow-move: true;
+            TouchArea {
+                width: parent.width;
+                height: parent.height;
+                clicked => Api.select-task(root.task.id);
+            }
+            Rectangle { x: parent.width - 20px; y: 6px; width: 14px; height: 20px; background: #ffffff22; border-radius: 3px; }
+        }
+    }
+    KeyBinding { keys: @keys(Return); activated => Api.select-task(root.task.id); }
+    KeyBinding { keys: @keys(Space); activated => Api.select-task(root.task.id); }
+}
