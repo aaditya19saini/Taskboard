@@ -1,31 +1,50 @@
-import { LineEdit, ScrollView, TextEdit } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 
 export struct TaskCard {
     id: string,
     title: string,
     details: string,
+    status: string,
     priority: string,
     project: string,
     due-date: string,
 }
 
 export struct HistoryRow {
+    kind: string,
     task-title: string,
     summary: string,
-    occurred-at: string,
+    date: string,
+    time: string,
+    relative: string,
 }
 
+// Fallback values are the web tokens from docs/reference/app.css.
 export global ThemeColors {
-    in-out property <color> background: #22221b;
-    in-out property <color> foreground: #dcd9d6;
-    in-out property <color> accent: #36a166;
-    in-out property <color> outline: #5f9182;
-    in-out property <color> muted: #b9b7ae;
-    in-out property <color> accent-foreground: #22221b;
-    in-out property <color> priority-high: #ba6236;
-    in-out property <color> priority-medium: #a5980d;
-    in-out property <color> priority-low: #7d9726;
-    in-out property <color> done: #36a166;
+    in-out property <color> paper: #f5f3ee;
+    in-out property <color> surface: #fffefa;
+    in-out property <color> surface2: #fbfaf6;
+    in-out property <color> sidebar: #f0eee8;
+    in-out property <color> sidebar-line: #e8e5dc;
+    in-out property <color> ink: #202522;
+    in-out property <color> muted: #737a74;
+    in-out property <color> faint: #8b9189;
+    in-out property <color> line: #e9e7df;
+    in-out property <color> green: #1d6552;
+    in-out property <color> green-dark: #164d40;
+    in-out property <color> green-pale: #e6f1ec;
+    in-out property <color> orange: #c77a39;
+    in-out property <color> orange-pale: #fbefe2;
+    in-out property <color> red: #b75346;
+    in-out property <color> red-pale: #f9e9e6;
+    in-out property <color> blue: #47748a;
+    in-out property <color> blue-pale: #e8f1f5;
+    in-out property <color> purple: #9a7aa6;
+    in-out property <color> focus: #84b9a5;
+    in-out property <color> shadow: #272e270b;
+    in-out property <color> dialog-shadow: #19231d45;
+    in-out property <color> toast-shadow: #19221c33;
+    in-out property <color> accent-foreground: #fffefa;
 }
 
 export global Api {
@@ -33,47 +52,562 @@ export global Api {
     pure callback read-transfer(data-transfer) -> string;
     callback move-task(string, string);
     callback select-task(string);
+    callback new-task(string);
+
+    out property <[string]> statuses: ["inbox", "do", "next", "waiting", "later", "done", "dropped"];
+    out property <[string]> status-labels: ["Inbox", "Do now", "Next", "Waiting", "Later", "Done", "Dropped"];
+
+    public pure function status-index(status: string) -> int {
+        status == "inbox" ? 0 : status == "do" ? 1 : status == "next" ? 2 : status == "waiting" ? 3
+            : status == "later" ? 4 : status == "done" ? 5 : 6
+    }
+    public pure function priority-label(p: string) -> string {
+        p == "H" ? "HIGH" : p == "L" ? "LOW" : "MED"
+    }
 }
 
-component TaskColumn inherits Rectangle {
-    in property <string> heading;
-    in property <string> status;
-    in property <[TaskCard]> tasks;
+component Eyebrow inherits Text {
+    color: ThemeColors.faint;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1.3px;
+}
 
-    background: drop_area.contains-drag ? ThemeColors.accent.transparentize(0.88) : #ffffff08;
-    border-color: ThemeColors.outline;
-    border-width: 1px;
+component Heading inherits Text {
+    color: ThemeColors.ink;
+    font-size: 31px;
+    font-weight: 700;
+    letter-spacing: -1.7px;
+}
+
+component Kbd inherits Rectangle {
+    in property <string> label;
+    in property <bool> on-dark: false;
+    width: 18px;
+    height: 16px;
+    border-radius: 4px;
+    background: root.on-dark ? ThemeColors.surface.transparentize(0.1) : ThemeColors.surface2;
+    border-width: root.on-dark ? 0px : 1px;
+    border-color: ThemeColors.line;
+    Text {
+        text: root.label;
+        font-size: 10px;
+        font-weight: 600;
+        color: ThemeColors.muted;
+    }
+}
+
+component PrimaryButton inherits Rectangle {
+    in property <string> label;
+    in property <string> kbd;
+    in property <length> font-size: 13px;
+    in property <bool> show-plus: true;
+    callback clicked();
+    height: 32px;
+    min-width: lay.preferred-width;
     border-radius: 10px;
-
-    VerticalLayout {
-        padding: 10px;
+    background: touch.pressed ? ThemeColors.green-dark : touch.has-hover ? ThemeColors.green-dark : ThemeColors.green;
+    drop-shadow-blur: 10px;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-color: ThemeColors.green.transparentize(0.75);
+    lay := HorizontalLayout {
+        padding-left: 13px;
+        padding-right: 13px;
         spacing: 8px;
-
-        Text {
-            text: root.heading;
-            color: ThemeColors.foreground;
-            font-size: 16px;
-            font-weight: 600;
+        if root.show-plus: Text {
+            text: "+";
+            color: ThemeColors.accent-foreground;
+            font-size: root.font-size + 5px;
+            vertical-alignment: center;
         }
+        Text {
+            text: root.label;
+            color: ThemeColors.accent-foreground;
+            font-size: root.font-size;
+            font-weight: 700;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        if root.kbd != "": VerticalLayout {
+            alignment: center;
+            Kbd { label: root.kbd; on-dark: true; }
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
 
-        Rectangle { height: 1px; background: ThemeColors.outline; opacity: 0.55; }
+component TextButton inherits Rectangle {
+    in property <string> label;
+    in property <color> text-color: ThemeColors.muted;
+    in property <length> font-size: 11px;
+    in property <bool> align-right: false;
+    callback clicked();
+    min-width: t.preferred-width;
+    height: t.preferred-height + 4px;
+    t := Text {
+        x: root.align-right ? root.width - t.preferred-width : 0px;
+        text: root.label;
+        color: touch.has-hover ? ThemeColors.ink : root.text-color;
+        font-size: root.font-size;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
 
-        ScrollView {
-            vertical-stretch: 1;
-            vertical-scrollbar-policy: as-needed;
-            VerticalLayout {
-                spacing: 8px;
-                for task in root.tasks: TaskCardView { task: task; }
+component TokenSelect inherits Rectangle {
+    in property <[string]> model;
+    in-out property <int> current-index: 0;
+    in-out property <bool> open: false;
+    callback selected(int);
+    height: 32px;
+    border-radius: 9px;
+    background: ThemeColors.surface2;
+    border-width: 1px;
+    border-color: ThemeColors.line;
+    HorizontalLayout {
+        padding-left: 11px;
+        padding-right: 10px;
+        Text {
+            horizontal-stretch: 1;
+            text: root.model.length > 0 ? root.model[root.current-index] : "";
+            color: ThemeColors.muted;
+            font-size: 10px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Text { text: "⌄"; color: ThemeColors.muted; font-size: 13px; vertical-alignment: center; }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { root.open = !root.open; } }
+    if root.open: Rectangle {
+        y: root.height + 3px;
+        width: root.width;
+        height: root.model.length * 30px + 2px;
+        border-radius: 8px;
+        background: ThemeColors.surface;
+        border-width: 1px;
+        border-color: ThemeColors.line;
+        drop-shadow-blur: 12px;
+        drop-shadow-offset-y: 4px;
+        drop-shadow-color: ThemeColors.shadow;
+        VerticalLayout {
+            padding: 1px;
+            for item[i] in root.model: Rectangle {
+                height: 30px;
+                border-radius: 6px;
+                background: choice-touch.has-hover ? ThemeColors.green-pale : ThemeColors.surface;
+                Text { x: 10px; text: item; color: ThemeColors.ink; font-size: 10px; vertical-alignment: center; }
+                choice-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.current-index = i; root.open = false; root.selected(i); }
+                }
             }
         }
     }
+}
 
-    drop_area := DropArea {
-        x: 0;
-        y: 0;
-        width: parent.width;
-        height: parent.height;
-        can-drop(event) => Api.read-transfer(event.data) != "" ? DragAction.move : DragAction.none;
+component Input inherits Rectangle {
+    in property <string> placeholder;
+    in-out property <string> text;
+    in property <bool> multiline: false;
+    in property <length> font-size: 12px;
+    in property <length> left-pad: 12px;
+    callback edited(string);
+    callback accepted();
+    callback escape();
+    public function focus-input() { ti.focus(); }
+    public function reset-focus() { ti.clear-focus(); }
+    out property <bool> focused: ti.has-focus;
+    height: root.multiline ? 66px : 40px;
+    border-radius: 10px;
+    background: ThemeColors.surface2;
+    border-width: 1px;
+    border-color: ti.has-focus ? ThemeColors.focus : ThemeColors.line;
+    if ti.has-focus: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: 13px;
+        border-width: 3px;
+        border-color: ThemeColors.focus.transparentize(0.6);
+    }
+    if root.text == "": Text {
+        x: root.left-pad;
+        y: root.multiline ? 11px : 0;
+        height: root.multiline ? self.preferred-height : parent.height;
+        text: root.placeholder;
+        color: ThemeColors.faint;
+        font-size: root.font-size;
+        vertical-alignment: center;
+    }
+    ti := TextInput {
+        x: root.left-pad;
+        y: root.multiline ? 11px : 0;
+        width: parent.width - root.left-pad - 12px;
+        height: root.multiline ? parent.height - 22px : parent.height;
+        text <=> root.text;
+        color: ThemeColors.ink;
+        selection-background-color: ThemeColors.green-pale;
+        font-size: root.font-size;
+        vertical-alignment: root.multiline ? top : center;
+        single-line: !root.multiline;
+        wrap: root.multiline ? word-wrap : no-wrap;
+        edited => { root.edited(self.text); }
+        accepted => { root.accepted(); }
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.escape();
+                return accept;
+            }
+            reject
+        }
+    }
+}
+
+component PriorityChip inherits Rectangle {
+    in property <string> priority;
+    width: t.preferred-width + 12px;
+    height: 15px;
+    border-radius: 4px;
+    background: root.priority == "H" ? ThemeColors.red-pale : root.priority == "L" ? ThemeColors.green-pale : ThemeColors.orange-pale;
+    t := Text {
+        text: Api.priority-label(root.priority);
+        font-size: 9px;
+        font-weight: 700;
+        letter-spacing: 0.6px;
+        color: root.priority == "H" ? ThemeColors.red : root.priority == "L" ? ThemeColors.green : ThemeColors.orange;
+    }
+}
+
+component CountPill inherits Rectangle {
+    in property <int> count;
+    in property <bool> active: false;
+    width: max(20px, t.preferred-width + 10px);
+    height: 16px;
+    border-radius: 8px;
+    background: root.active ? ThemeColors.green-pale.darker(0.05) : ThemeColors.line;
+    t := Text {
+        text: root.count;
+        font-size: 9px;
+        font-weight: 700;
+        color: root.active ? ThemeColors.green : ThemeColors.muted;
+    }
+}
+
+component NavItem inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> active;
+    in property <int> count: -1;
+    callback clicked();
+    height: 42px;
+    border-radius: 10px;
+    background: root.active ? ThemeColors.green-pale : touch.has-hover ? ThemeColors.line.transparentize(0.4) : transparent;
+    HorizontalLayout {
+        padding-left: 13px;
+        padding-right: 12px;
+        spacing: 13px;
+        Text {
+            width: 14px;
+            text: root.icon;
+            font-size: 14px;
+            color: root.active ? ThemeColors.green : ThemeColors.muted;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: root.label;
+            font-size: 14px;
+            font-weight: 700;
+            color: root.active ? ThemeColors.green-dark : ThemeColors.muted;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        if root.count >= 0: VerticalLayout {
+            alignment: center;
+            CountPill { count: root.count; active: true; }
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Panel inherits Rectangle {
+    border-radius: 18px;
+    background: ThemeColors.surface;
+    border-width: 1px;
+    border-color: ThemeColors.line;
+    drop-shadow-blur: 36px;
+    drop-shadow-offset-y: 12px;
+    drop-shadow-color: ThemeColors.shadow;
+}
+
+component IconChip inherits Rectangle {
+    in property <string> glyph;
+    in property <color> tint;
+    in property <color> fill;
+    in property <length> size: 24px;
+    width: root.size;
+    height: root.size;
+    border-radius: 7px;
+    background: root.fill;
+    Text {
+        text: root.glyph;
+        color: root.tint;
+        font-size: 10px;
+        font-weight: 700;
+    }
+}
+
+component KindChip inherits IconChip {
+    in property <string> kind;
+    glyph: root.kind == "status" ? "↗" : root.kind == "updated" ? "✎" : "+";
+    tint: root.kind == "status" ? ThemeColors.blue : root.kind == "updated" ? ThemeColors.orange : ThemeColors.muted;
+    fill: root.kind == "status" ? ThemeColors.blue-pale : root.kind == "updated" ? ThemeColors.orange-pale : ThemeColors.line.transparentize(0.3);
+    size: 26px;
+}
+
+component StatCard inherits Panel {
+    in property <string> label;
+    in property <string> glyph;
+    in property <color> tint;
+    in property <color> fill;
+    in property <int> value;
+    in property <string> caption;
+    height: 124px;
+    VerticalLayout {
+        padding: 17px;
+        spacing: 0px;
+        HorizontalLayout {
+            spacing: 8px;
+            IconChip { glyph: root.glyph; tint: root.tint; fill: root.fill; }
+            Eyebrow { text: root.label; vertical-alignment: center; font-size: 9px; }
+        }
+        Text {
+            text: root.value;
+            color: ThemeColors.ink;
+            font-size: 28px;
+            font-weight: 700;
+            height: 46px;
+            vertical-alignment: bottom;
+        }
+        Text { text: root.caption; color: ThemeColors.muted; font-size: 11px; height: 22px; vertical-alignment: center; }
+        Rectangle { }
+    }
+}
+
+component Checkbox inherits Rectangle {
+    callback clicked();
+    width: 17px;
+    height: 17px;
+    border-radius: 5px;
+    border-width: 1px;
+    border-color: touch.has-hover ? ThemeColors.green : ThemeColors.line.darker(0.12);
+    background: touch.has-hover ? ThemeColors.green-pale : ThemeColors.surface;
+    if touch.has-hover: Text { text: "✓"; font-size: 10px; color: ThemeColors.green; }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component FocusRow inherits Rectangle {
+    in property <TaskCard> task;
+    in property <bool> last;
+    min-height: lay.preferred-height;
+    lay := HorizontalLayout {
+        padding-top: 15px;
+        padding-bottom: 15px;
+        padding-left: 2px;
+        spacing: 11px;
+        VerticalLayout {
+            alignment: start;
+            Checkbox { clicked => { Api.move-task(root.task.id, "done"); } }
+        }
+        VerticalLayout {
+            spacing: 5px;
+            Text { text: root.task.title; color: ThemeColors.ink; font-size: 12px; font-weight: 700; wrap: word-wrap; }
+            HorizontalLayout {
+                spacing: 7px;
+                alignment: start;
+                PriorityChip { priority: root.task.priority; }
+                if root.task.project != "": Text { text: root.task.project; color: ThemeColors.faint; font-size: 10px; vertical-alignment: center; }
+                if root.task.due-date != "": Text { text: "due " + root.task.due-date; color: ThemeColors.faint; font-size: 10px; vertical-alignment: center; }
+            }
+            if root.task.details != "": Text {
+                text: root.task.details;
+                color: ThemeColors.muted;
+                font-size: 14px;
+                wrap: word-wrap;
+                overflow: elide;
+                max-height: 34px;
+            }
+        }
+    }
+    TouchArea {
+        x: 34px;
+        width: parent.width - 34px;
+        mouse-cursor: pointer;
+        clicked => { Api.select-task(root.task.id); }
+    }
+    if !root.last: Rectangle { y: parent.height - 1px; height: 1px; background: ThemeColors.line; }
+}
+
+component Tab inherits Rectangle {
+    in property <string> label;
+    in property <int> count;
+    in property <bool> active;
+    callback clicked();
+    width: lay.preferred-width;
+    height: 30px;
+    lay := HorizontalLayout {
+        spacing: 7px;
+        padding-left: 1px;
+        padding-bottom: 4px;
+        Text {
+            text: root.label;
+            font-size: 11px;
+            font-weight: 700;
+            color: root.active ? ThemeColors.green-dark : ThemeColors.muted;
+            vertical-alignment: center;
+        }
+        VerticalLayout { alignment: center; CountPill { count: root.count; } }
+    }
+    if root.active: Rectangle { y: parent.height - 2px; height: 2px; background: ThemeColors.green; }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component ActivityRow inherits HorizontalLayout {
+    in property <HistoryRow> event-row;
+    spacing: 10px;
+    padding-top: 9px;
+    padding-bottom: 9px;
+    VerticalLayout { alignment: start; KindChip { kind: root.event-row.kind; size: 24px; } }
+    VerticalLayout {
+        spacing: 3px;
+        Text { text: root.event-row.task-title; color: ThemeColors.ink; font-size: 11px; font-weight: 700; wrap: word-wrap; }
+        Text { text: root.event-row.summary; color: ThemeColors.ink; font-size: 11px; wrap: word-wrap; }
+        Text { text: root.event-row.relative; color: ThemeColors.faint; font-size: 10px; height: 20px; vertical-alignment: bottom; }
+    }
+}
+
+component BoardCard inherits Rectangle {
+    in property <TaskCard> task;
+    height: lay.preferred-height;
+    border-radius: 10px;
+    background: ThemeColors.surface;
+    border-width: 1px;
+    border-color: touch.has-hover ? ThemeColors.line.darker(0.12) : ThemeColors.line;
+    drop-shadow-blur: 6px;
+    drop-shadow-offset-y: 2px;
+    drop-shadow-color: ThemeColors.shadow;
+    DragArea {
+        data: Api.make-transfer(root.task.id);
+        allow-move: true;
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Api.select-task(root.task.id); }
+        }
+    }
+    lay := VerticalLayout {
+        padding: 11px;
+        spacing: 6px;
+        Text { text: root.task.title; color: ThemeColors.ink; font-size: 11px; font-weight: 700; wrap: word-wrap; }
+        HorizontalLayout {
+            spacing: 7px;
+            alignment: start;
+            PriorityChip { priority: root.task.priority; }
+            if root.task.project != "": Text { text: root.task.project; color: ThemeColors.faint; font-size: 10px; vertical-alignment: center; }
+            if root.task.due-date != "": Text { text: root.task.due-date; color: ThemeColors.faint; font-size: 10px; vertical-alignment: center; }
+        }
+        HorizontalLayout {
+            padding-top: 4px;
+            TokenSelect {
+                width: 92px;
+                height: 26px;
+                model: Api.status-labels;
+                current-index: Api.status-index(root.task.status);
+                selected(index) => { Api.move-task(root.task.id, Api.statuses[index]); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            if root.task.status != "done": Rectangle {
+                width: 44px;
+                height: 22px;
+                y: 2px;
+                border-radius: 6px;
+                background: done-touch.has-hover ? ThemeColors.green-pale.darker(0.05) : ThemeColors.green-pale;
+                Text { text: "✓ Done"; font-size: 9px; font-weight: 600; color: ThemeColors.green; }
+                done-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Api.move-task(root.task.id, "done"); }
+                }
+            }
+        }
+    }
+}
+
+component BoardColumn inherits Rectangle {
+    in property <string> heading;
+    in property <string> status;
+    in property <color> dot;
+    in property <[TaskCard]> tasks;
+    width: 216px;
+    border-radius: 14px;
+    background: drop.has-drag ? ThemeColors.green-pale : ThemeColors.line.transparentize(0.55);
+    border-width: 1px;
+    border-color: drop.has-drag ? ThemeColors.focus : ThemeColors.line;
+    VerticalLayout {
+        padding: 10px;
+        spacing: 8px;
+        HorizontalLayout {
+            padding-left: 5px;
+            padding-right: 5px;
+            height: 20px;
+            spacing: 8px;
+            VerticalLayout { alignment: center; Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: root.dot; } }
+            Text { text: root.heading; color: ThemeColors.ink; font-size: 11px; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
+            Text { text: root.tasks.length; color: ThemeColors.faint; font-size: 10px; vertical-alignment: center; }
+        }
+        Rectangle {
+            height: 31px;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: ThemeColors.line.darker(0.15);
+            background: add-touch.has-hover ? ThemeColors.surface.transparentize(0.4) : transparent;
+            Text {
+                x: 11px;
+                text: "+ Add to " + root.heading.to-lowercase();
+                color: ThemeColors.faint;
+                font-size: 10px;
+            }
+            add-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { Api.new-task(root.status); }
+            }
+        }
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                spacing: 8px;
+                for task in root.tasks: BoardCard { task: task; }
+            }
+        }
+    }
+    drop := DropArea {
+        can-drop(event) => { return Api.read-transfer(event.data) != "" ? DragAction.move : DragAction.none; }
         dropped(event) => {
             Api.move-task(Api.read-transfer(event.data), root.status);
             return event.proposed-action;
@@ -81,241 +615,673 @@ component TaskColumn inherits Rectangle {
     }
 }
 
+component FieldLabel inherits HorizontalLayout {
+    in property <string> label;
+    in property <bool> optional: false;
+    spacing: 7px;
+    alignment: start;
+    Text { text: root.label; color: ThemeColors.ink; font-size: 11px; font-weight: 700; }
+    if root.optional: Text { text: "optional"; color: ThemeColors.faint; font-size: 11px; }
+}
+
+component Footer inherits HorizontalLayout {
+    padding-top: 6px;
+    padding-left: 2px;
+    padding-right: 2px;
+    spacing: 6px;
+    Text { text: "Built for one person, and whatever life throws at them."; color: ThemeColors.faint; font-size: 10px; horizontal-stretch: 1; }
+}
+
+component Sidebar inherits Rectangle {
+    in-out property <string> view;
+    in property <int> open-count;
+    callback navigated();
+    width: 244px;
+    background: ThemeColors.sidebar;
+    Rectangle { x: parent.width - 1px; width: 1px; background: ThemeColors.sidebar-line; }
+    VerticalLayout {
+        padding-left: 17px;
+        padding-right: 18px;
+        padding-top: 26px;
+        padding-bottom: 18px;
+        spacing: 0px;
+        HorizontalLayout {
+            padding-left: 8px;
+            spacing: 12px;
+            height: 40px;
+            Rectangle {
+                width: 37px;
+                height: 37px;
+                border-radius: 10px;
+                background: ThemeColors.green;
+                transform-rotation: -5deg;
+                for offset[i] in [-8px, -1px, 6px]: Rectangle {
+                    x: (parent.width - 3px) / 2 + offset;
+                    y: i == 1 ? 9px : 12px;
+                    width: 3.5px;
+                    height: i == 1 ? 18px : 13px;
+                    border-radius: 2px;
+                    background: ThemeColors.accent-foreground.transparentize(0.1);
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 2px;
+                Text { text: "Taskboard"; color: ThemeColors.ink; font-size: 15px; font-weight: 700; letter-spacing: -0.4px; }
+                Text { text: "your own little system"; color: ThemeColors.muted; font-size: 11px; }
+            }
+        }
+        Rectangle { height: 27px; }
+        PrimaryButton {
+            height: 41px;
+            label: "Add a task";
+            kbd: "N";
+            font-size: 14px;
+            clicked => { Api.new-task("inbox"); }
+        }
+        Rectangle { height: 30px; }
+        Eyebrow { text: "WORKSPACE"; }
+        Rectangle { height: 10px; }
+        VerticalLayout {
+            spacing: 6px;
+            NavItem { icon: "◫"; label: "Overview"; count: root.open-count; active: root.view == "overview"; clicked => { root.view = "overview"; root.navigated(); } }
+            NavItem { icon: "▦"; label: "Board"; active: root.view == "board"; clicked => { root.view = "board"; root.navigated(); } }
+            NavItem { icon: "↗"; label: "History"; active: root.view == "history"; clicked => { root.view = "history"; root.navigated(); } }
+        }
+        Rectangle { vertical-stretch: 1; }
+    }
+}
+
 export component MainWindow inherits Window {
     title: "Taskboard";
-    width: 1360px;
-    height: 860px;
-    min-width: 960px;
-    min-height: 620px;
-    background: ThemeColors.background;
+    icon: @image-url("../assets/taskboard.svg");
+    preferred-width: 1440px;
+    preferred-height: 1000px;
+    min-width: 640px;
+    min-height: 600px;
+    background: ThemeColors.paper;
+    default-font-family: "Liberation Sans";
 
-    in-out property <[TaskCard]> inbox-tasks;
-    in-out property <[TaskCard]> do-tasks;
-    in-out property <[TaskCard]> next-tasks;
-    in-out property <[TaskCard]> waiting-tasks;
-    in-out property <[TaskCard]> later-tasks;
-    in-out property <[TaskCard]> done-tasks;
-    in-out property <[TaskCard]> dropped-tasks;
-    in-out property <[HistoryRow]> history-rows;
-    in-out property <bool> history-visible: false;
-    in-out property <string> summary-label: "";
-    in-out property <string> error-message: "";
+    in-out property <string> view: "overview";
+    in-out property <bool> sidebar-collapsed: false;
+    in property <[TaskCard]> inbox-tasks;
+    in property <[TaskCard]> do-tasks;
+    in property <[TaskCard]> next-tasks;
+    in property <[TaskCard]> waiting-tasks;
+    in property <[TaskCard]> later-tasks;
+    in property <[TaskCard]> done-tasks;
+    in property <[TaskCard]> dropped-tasks;
+    in property <[HistoryRow]> activity-rows;
+    in property <[HistoryRow]> history-rows;
+    in property <int> open-count;
+    in property <int> due-soon;
+    in property <int> overdue;
+    in property <int> done-month;
+    in property <string> today-label;
+    in-out property <string> toast: "";
+    in-out property <string> focus-tab: "do";
+    in-out property <int> board-filter: 0;
+    in-out property <int> history-filter: 0;
+
+    in-out property <bool> dialog-open: false;
     in-out property <string> edit-id: "";
-    in-out property <string> edit-title: "";
-    in-out property <string> edit-details: "";
-    in-out property <string> edit-priority: "M";
-    in-out property <string> edit-project: "";
-    in-out property <string> edit-due-date: "";
-    callback add-task(string);
-    callback save-task(string, string, string, string, string, string);
-    callback cancel-edit();
-    callback open-history();
-    callback open-board();
-    callback backup();
+    in-out property <string> edit-title;
+    in-out property <string> edit-details;
+    in-out property <int> edit-priority: 1;
+    in-out property <int> edit-status: 0;
+    in-out property <string> edit-project;
+    in-out property <string> edit-due-date;
+    in-out property <string> dialog-error;
+
+    callback save-task(string, string, string, int, int, string, string);
+    callback history-filter-changed(int);
     callback search-changed(string);
 
-    VerticalLayout {
-        padding: 18px;
-        spacing: 14px;
+    public function close-dialog() {
+        root.dialog-open = false;
+        root.dialog-error = "";
+        keys.focus();
+    }
+    public function focus-keys() { keys.focus(); }
+
+    // main column width: window minus sidebar (when shown) minus 46px padding each side
+    out property <length> content-width: root.width - (root.sidebar-collapsed || root.narrow ? 0px : 244px) - 92px;
+    out property <bool> wide: root.content-width >= 764px;
+    // auto-collapse when tiled narrow (e.g. half screen); ☰ still toggles it
+    out property <bool> narrow: root.width < 1000px;
+    changed narrow => { root.sidebar-collapsed = false; }
+    out property <[TaskCard]> focus-tasks: root.focus-tab == "inbox" ? root.inbox-tasks : root.focus-tab == "next" ? root.next-tasks : root.do-tasks;
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if root.dialog-open {
+                if event.text == Key.Escape { root.close-dialog(); return accept; }
+                return reject;
+            }
+            if event.text == Key.Escape && root.narrow && !root.sidebar-collapsed { root.sidebar-collapsed = true; return accept; }
+            if event.text == "n" || event.text == "N" { Api.new-task("inbox"); return accept; }
+            if event.text == "/" { search.focus-input(); return accept; }
+            reject
+        }
 
         HorizontalLayout {
-            spacing: 12px;
-            Text {
-                text: "Taskboard";
-                color: ThemeColors.foreground;
-                font-size: 26px;
-                font-weight: 700;
-                vertical-alignment: center;
-            }
-            Text {
-                text: root.summary-label;
-                color: ThemeColors.muted;
-                font-size: 12px;
-                vertical-alignment: center;
-            }
-            Rectangle { horizontal-stretch: 1; }
-            LineEdit {
-                width: 220px;
-                placeholder-text: "Search tasks";
-                edited(text) => root.search-changed(text);
-            }
-            new_task := LineEdit {
-                width: 230px;
-                placeholder-text: "New task · press Enter";
-                accepted(text) => {
-                    root.add-task(text);
-                    self.text = "";
-                }
-            }
-            ActionButton {
-                label: "Add";
-                activated => {
-                    root.add-task(new_task.text);
-                    new_task.text = "";
-                }
-            }
-            ActionButton { label: "Backup"; activated => root.backup(); }
-            ActionButton { label: "History"; visible: !root.history-visible; activated => root.open-history(); }
-            ActionButton { label: "Board"; visible: root.history-visible; activated => root.open-board(); }
-        }
+            // explicit geometry: window size comes from min-width above, not from this layout (avoids a binding loop with `narrow`)
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            // ── Sidebar (docked on wide windows; a drawer overlay on narrow ones, see below) ──
+            if !root.sidebar-collapsed && !root.narrow: Sidebar { view <=> root.view; open-count: root.open-count; }
 
-        Text {
-            text: root.error-message;
-            color: ThemeColors.accent;
-            font-size: 12px;
-            visible: root.error-message != "";
-        }
-
-        Rectangle {
-            visible: root.edit-id != "" && !root.history-visible;
-            height: root.edit-id != "" ? 168px : 0px;
-            background: #ffffff08;
-            border-color: ThemeColors.outline;
-            border-width: 1px;
-            border-radius: 10px;
+            // ── Main column ──
             VerticalLayout {
-                padding: 10px;
-                spacing: 8px;
-                HorizontalLayout {
-                    spacing: 8px;
-                    LineEdit { width: 360px; placeholder-text: "Title"; text <=> root.edit-title; }
-                    LineEdit { width: 180px; placeholder-text: "Area / project"; text <=> root.edit-project; }
-                    LineEdit { width: 90px; placeholder-text: "H / M / L"; text <=> root.edit-priority; }
-                    LineEdit { width: 130px; placeholder-text: "YYYY-MM-DD"; text <=> root.edit-due-date; }
-                }
-                TextEdit {
-                    height: 56px;
-                    placeholder-text: "Notes";
-                    text <=> root.edit-details;
-                }
-                HorizontalLayout {
-                    spacing: 8px;
-                    Rectangle { horizontal-stretch: 1; }
-                    ActionButton {
-                        width: 78px;
-                        label: "Save";
-                        activated => root.save-task(root.edit-id, root.edit-title, root.edit-details, root.edit-priority, root.edit-project, root.edit-due-date);
-                    }
-                    ActionButton { label: "Cancel"; activated => root.cancel-edit(); }
-                }
-            }
-        }
+                padding-left: 46px;
+                padding-right: 46px;
+                horizontal-stretch: 1;
 
-        ScrollView {
-            visible: !root.history-visible;
-            vertical-stretch: 1;
-            horizontal-scrollbar-policy: as-needed;
-            HorizontalLayout {
-                spacing: 10px;
-                width: 1670px;
-                TaskColumn { width: 228px; height: 100%; heading: "Inbox"; status: "inbox"; tasks: root.inbox-tasks; }
-                TaskColumn { width: 228px; height: 100%; heading: "Do"; status: "do"; tasks: root.do-tasks; }
-                TaskColumn { width: 228px; height: 100%; heading: "Next"; status: "next"; tasks: root.next-tasks; }
-                TaskColumn { width: 228px; height: 100%; heading: "Waiting"; status: "waiting"; tasks: root.waiting-tasks; }
-                TaskColumn { width: 228px; height: 100%; heading: "Later"; status: "later"; tasks: root.later-tasks; }
-                TaskColumn { width: 228px; height: 100%; heading: "Done"; status: "done"; tasks: root.done-tasks; }
-                TaskColumn { width: 228px; height: 100%; heading: "Dropped"; status: "dropped"; tasks: root.dropped-tasks; }
-            }
-        }
-
-        ScrollView {
-            visible: root.history-visible;
-            vertical-stretch: 1;
-            vertical-scrollbar-policy: as-needed;
-            VerticalLayout {
-                width: 100%;
-                spacing: 8px;
-                for event in root.history-rows: Rectangle {
-                    width: 100%;
-                    min-height: 64px;
-                    background: #ffffff08;
-                    border-color: ThemeColors.outline;
-                    border-width: 1px;
-                    border-radius: 8px;
+                // Top bar
+                HorizontalLayout {
+                    height: 74px;
+                    spacing: 12px;
                     VerticalLayout {
-                        padding: 10px;
-                        spacing: 4px;
-                        Text { text: event.task-title + " · " + event.summary; color: ThemeColors.foreground; font-size: 14px; wrap: word-wrap; }
-                        Text { text: event.occurred-at; color: ThemeColors.muted; font-size: 11px; }
+                        alignment: center;
+                        TextButton {
+                            horizontal-stretch: 0;
+                            label: "☰";
+                            font-size: 16px;
+                            accessible-role: button;
+                            accessible-label: root.sidebar-collapsed ? "Expand sidebar" : "Collapse sidebar";
+                            accessible-action-default => { root.sidebar-collapsed = !root.sidebar-collapsed; }
+                            clicked => { root.sidebar-collapsed = !root.sidebar-collapsed; }
+                        }
+                    }
+                    Text { text: "Personal"; color: ThemeColors.muted; font-size: 12px; vertical-alignment: center; }
+                    Text { text: "/"; color: ThemeColors.line.darker(0.2); font-size: 12px; vertical-alignment: center; }
+                    Text {
+                        text: root.view == "board" ? "Board" : root.view == "history" ? "History" : "Overview";
+                        color: ThemeColors.ink; font-size: 12px; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            min-width: 160px;
+                            max-width: 280px;
+                            horizontal-stretch: 1;
+                            height: 38px;
+                            search := Input {
+                                width: parent.width;
+                                height: parent.height;
+                                left-pad: 32px;
+                                background: ThemeColors.surface;
+                                placeholder: "Find a task…";
+                                edited(text) => { root.search-changed(text); }
+                                escape => {
+                                    self.text = "";
+                                    root.search-changed("");
+                                    keys.focus();
+                                }
+                            }
+                            Text { x: 12px; text: "⌕"; color: ThemeColors.muted; font-size: 14px; }
+                            Kbd { x: parent.width - 25px; label: "/"; }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        PrimaryButton { width: 98px; height: 32px; label: "New task"; clicked => { Api.new-task("inbox"); } }
+                    }
+                }
+                Rectangle { height: 1px; background: ThemeColors.line; }
+
+                // ── Overview ──
+                if root.view == "overview": ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        width: parent.visible-width;
+                        padding-top: 30px;
+                        padding-bottom: 20px;
+                        spacing: 7px;
+                        HorizontalLayout {
+                            VerticalLayout {
+                                spacing: 7px;
+                                horizontal-stretch: 1;
+                                Eyebrow { text: root.today-label; }
+                                Heading { text: "Keep things moving."; }
+                                Text { text: "Important, ordinary, ridiculous — it all gets a place."; color: ThemeColors.muted; font-size: 13px; }
+                            }
+                            Rectangle {
+                                width: 136px;
+                                height: 76px;
+                                y: 0;
+                                border-radius: 14px;
+                                background: ThemeColors.green-pale.transparentize(0.2);
+                                transform-rotation: 2deg;
+                                drop-shadow-blur: 14px;
+                                drop-shadow-offset-y: 4px;
+                                drop-shadow-color: ThemeColors.shadow;
+                                VerticalLayout {
+                                    alignment: center;
+                                    spacing: 4px;
+                                    Text { text: "✳"; color: ThemeColors.green; font-size: 24px; horizontal-alignment: center; }
+                                    Text { text: "One step at a time"; color: ThemeColors.muted; font-size: 10px; horizontal-alignment: center; }
+                                }
+                            }
+                        }
+                        Rectangle { height: 10px; }
+                        HorizontalLayout {
+                            spacing: 14px;
+                            StatCard { width: (root.content-width - 42px) / 4; label: "IN MOTION"; glyph: "◎"; tint: ThemeColors.green; fill: ThemeColors.green-pale; value: root.open-count; caption: "tasks still open"; }
+                            StatCard { width: (root.content-width - 42px) / 4; label: "COMING UP"; glyph: "◷"; tint: ThemeColors.orange; fill: ThemeColors.orange-pale; value: root.due-soon; caption: "due in the next 7 days"; }
+                            StatCard { width: (root.content-width - 42px) / 4; label: "PAST DUE"; glyph: "↗"; tint: ThemeColors.red; fill: ThemeColors.red-pale; value: root.overdue; caption: "open tasks past deadline"; }
+                            StatCard { width: (root.content-width - 42px) / 4; label: "DONE THIS MONTH"; glyph: "✓"; tint: ThemeColors.blue; fill: ThemeColors.blue-pale; value: root.done-month; caption: "small wins count too"; }
+                        }
+                        Rectangle { height: 1px; }
+
+                        focus-grid := GridLayout {
+                            spacing: 16px;
+                            Panel {
+                                col: 0;
+                                row: 0;
+                                width: root.wide ? (root.content-width - 16px) * 0.644 : root.content-width;
+                                height: 480px;
+                                VerticalLayout {
+                                    padding: 21px;
+                                    padding-top: 19px;
+                                    spacing: 0px;
+                                    HorizontalLayout {
+                                        VerticalLayout {
+                                            spacing: 6px;
+                                            Eyebrow { text: "WHAT'S NEXT"; }
+                                            Text { text: "Your focus"; color: ThemeColors.ink; font-size: 19px; font-weight: 700; letter-spacing: -0.6px; }
+                                        }
+                                        Rectangle { horizontal-stretch: 1; }
+                                        TextButton { horizontal-stretch: 1; align-right: true; label: "View board  →"; clicked => { root.view = "board"; } }
+                                    }
+                                    Rectangle { height: 16px; }
+                                    Rectangle {
+                                        height: 30px;
+                                        Rectangle { y: parent.height - 1px; height: 1px; background: ThemeColors.line; }
+                                        HorizontalLayout {
+                                            spacing: 18px;
+                                            alignment: start;
+                                            Tab { label: "Do now"; count: root.do-tasks.length; active: root.focus-tab == "do"; clicked => { root.focus-tab = "do"; } }
+                                            Tab { label: "Inbox"; count: root.inbox-tasks.length; active: root.focus-tab == "inbox"; clicked => { root.focus-tab = "inbox"; } }
+                                            Tab { label: "Next"; count: root.next-tasks.length; active: root.focus-tab == "next"; clicked => { root.focus-tab = "next"; } }
+                                        }
+                                    }
+                                    for task[i] in root.focus-tasks: FocusRow { task: task; last: i == root.focus-tasks.length - 1; }
+                                    if root.focus-tasks.length == 0: Text {
+                                        height: 60px;
+                                        text: "Nothing here. Enjoy the quiet.";
+                                        color: ThemeColors.faint;
+                                        font-size: 12px;
+                                        vertical-alignment: center;
+                                    }
+                                    Rectangle { height: 14px; }
+                                    HorizontalLayout {
+                                        alignment: start;
+                                        spacing: 8px;
+                                        Text { text: "+"; color: ThemeColors.green; font-size: 15px; vertical-alignment: center; }
+                                        TextButton {
+                                            label: "Add something to the list";
+                                            font-size: 10px;
+                                            text-color: ThemeColors.muted;
+                                            clicked => { Api.new-task(root.focus-tab); }
+                                        }
+                                    }
+                                    Rectangle { vertical-stretch: 1; }
+                                }
+                            }
+                            Panel {
+                                col: root.wide ? 1 : 0;
+                                row: root.wide ? 0 : 1;
+                                width: root.wide ? (root.content-width - 16px) * 0.356 : root.content-width;
+                                height: 480px;
+                                VerticalLayout {
+                                    padding: 21px;
+                                    padding-top: 19px;
+                                    spacing: 0px;
+                                    HorizontalLayout {
+                                        VerticalLayout {
+                                            spacing: 6px;
+                                            Eyebrow { text: "RECENT MOVEMENT"; }
+                                            Text { text: "Activity"; color: ThemeColors.ink; font-size: 19px; font-weight: 700; letter-spacing: -0.6px; }
+                                        }
+                                        Rectangle { horizontal-stretch: 1; }
+                                        TextButton { horizontal-stretch: 1; align-right: true; label: "↗"; font-size: 14px; clicked => { root.view = "history"; } }
+                                    }
+                                    Rectangle { height: 14px; }
+                                    for event in root.activity-rows: ActivityRow { event-row: event; }
+                                    if root.activity-rows.length == 0: Text { text: "No activity yet."; color: ThemeColors.faint; font-size: 11px; height: 40px; vertical-alignment: center; }
+                                    Rectangle { vertical-stretch: 1; min-height: 12px; }
+                                    Rectangle { height: 1px; background: ThemeColors.line; }
+                                    HorizontalLayout {
+                                        padding-top: 12px;
+                                        Text { text: "See full history"; color: ThemeColors.muted; font-size: 10px; font-weight: 700; horizontal-stretch: 1; }
+                                        Text { text: "→"; color: ThemeColors.muted; font-size: 10px; }
+                                    }
+                                }
+                                TouchArea {
+                                    y: parent.height - 40px;
+                                    height: 40px;
+                                    mouse-cursor: pointer;
+                                    clicked => { root.view = "history"; }
+                                }
+                            }
+                        }
+                        Rectangle { height: 2px; }
+
+                        Panel {
+                            min-height: lay-later.preferred-height;
+                            lay-later := VerticalLayout {
+                                padding: 21px;
+                                padding-top: 19px;
+                                spacing: 6px;
+                                HorizontalLayout {
+                                    VerticalLayout {
+                                        spacing: 6px;
+                                        Eyebrow { text: "NOT RIGHT NOW"; }
+                                        Text { text: "Parked for later"; color: ThemeColors.ink; font-size: 19px; font-weight: 700; letter-spacing: -0.6px; }
+                                    }
+                                    Rectangle { horizontal-stretch: 1; }
+                                    TextButton { horizontal-stretch: 1; align-right: true; label: "Manage  →"; clicked => { root.view = "board"; } }
+                                }
+                                Text { text: "Out of your way, still easy to find."; color: ThemeColors.muted; font-size: 11px; }
+                                Rectangle { height: 8px; }
+                                HorizontalLayout {
+                                    alignment: start;
+                                    spacing: 10px;
+                                    for task in root.later-tasks: Rectangle {
+                                        width: max(180px, chip-lay.preferred-width);
+                                        height: 49px;
+                                        border-radius: 10px;
+                                        background: ThemeColors.surface2;
+                                        border-width: 1px;
+                                        border-color: ThemeColors.line;
+                                        chip-lay := VerticalLayout {
+                                            alignment: center;
+                                            padding-left: 16px;
+                                            padding-right: 16px;
+                                            spacing: 4px;
+                                            Text { text: task.title; color: ThemeColors.ink; font-size: 11px; font-weight: 700; horizontal-alignment: center; }
+                                            Text {
+                                                text: "PARKED · " + (task.priority == "H" ? "HIGH" : task.priority == "L" ? "LOW" : "MEDIUM");
+                                                color: ThemeColors.faint; font-size: 8px; letter-spacing: 0.5px; horizontal-alignment: center;
+                                            }
+                                        }
+                                        TouchArea { mouse-cursor: pointer; clicked => { Api.select-task(task.id); } }
+                                    }
+                                    if root.later-tasks.length == 0: Text { text: "Nothing parked."; color: ThemeColors.faint; font-size: 11px; }
+                                }
+                            }
+                        }
+                        Footer { }
+                    }
+                }
+
+                // ── Board ──
+                if root.view == "board": VerticalLayout {
+                    vertical-stretch: 1;
+                    padding-top: 30px;
+                    padding-bottom: 20px;
+                    spacing: 24px;
+                    HorizontalLayout {
+                        VerticalLayout {
+                            spacing: 10px;
+                            horizontal-stretch: 1;
+                            Eyebrow { text: "ALL YOUR TASKS"; }
+                            Heading { text: "The board"; }
+                            Text { text: "Move things as your priorities change. Dropping a task is progress too."; color: ThemeColors.muted; font-size: 13px; }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            TokenSelect {
+                                width: 120px;
+                                model: ["Active tasks", "Everything", "Done", "Dropped"];
+                                current-index: root.board-filter;
+                                selected(index) => { root.board-filter = index; }
+                            }
+                        }
+                    }
+                    ScrollView {
+                        vertical-stretch: 1;
+                        min-height: 300px;
+                        HorizontalLayout {
+                            spacing: 12px;
+                            alignment: start;
+                            height: parent.visible-height;
+                            if root.board-filter <= 1: BoardColumn { heading: "Inbox"; status: "inbox"; dot: ThemeColors.orange; tasks: root.inbox-tasks; }
+                            if root.board-filter <= 1: BoardColumn { heading: "Do now"; status: "do"; dot: ThemeColors.green; tasks: root.do-tasks; }
+                            if root.board-filter <= 1: BoardColumn { heading: "Next"; status: "next"; dot: ThemeColors.faint; tasks: root.next-tasks; }
+                            if root.board-filter <= 1: BoardColumn { heading: "Waiting"; status: "waiting"; dot: ThemeColors.blue; tasks: root.waiting-tasks; }
+                            if root.board-filter <= 1: BoardColumn { heading: "Later"; status: "later"; dot: ThemeColors.purple; tasks: root.later-tasks; }
+                            if root.board-filter == 1 || root.board-filter == 2: BoardColumn { heading: "Done"; status: "done"; dot: ThemeColors.green-dark; tasks: root.done-tasks; }
+                            if root.board-filter == 1 || root.board-filter == 3: BoardColumn { heading: "Dropped"; status: "dropped"; dot: ThemeColors.red; tasks: root.dropped-tasks; }
+                        }
+                    }
+                    Footer { }
+                }
+
+                // ── History ──
+                if root.view == "history": ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        width: parent.visible-width;
+                        padding-top: 30px;
+                        padding-bottom: 20px;
+                        spacing: 16px;
+                        HorizontalLayout {
+                            height: 85px;
+                            VerticalLayout {
+                                alignment: start;
+                                spacing: 7px;
+                                horizontal-stretch: 1;
+                                Eyebrow { text: "YOUR PAPER TRAIL"; }
+                                Heading { text: "History"; }
+                                Text { text: "A record of what changed, when it changed, and what you finished."; color: ThemeColors.muted; font-size: 13px; }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 102px;
+                                    height: 32px;
+                                    border-radius: 10px;
+                                    background: ThemeColors.green-pale.transparentize(0.4);
+                                    Text { text: "↗  Saved locally"; color: ThemeColors.muted; font-size: 10px; }
+                                }
+                            }
+                        }
+                        Panel {
+                            min-height: hist-lay.preferred-height;
+                            hist-lay := VerticalLayout {
+                                padding-left: 22px;
+                                padding-right: 22px;
+                                padding-top: 18px;
+                                padding-bottom: 22px;
+                                HorizontalLayout {
+                                    height: 52px;
+                                    padding-bottom: 15px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        spacing: 4px;
+                                        horizontal-stretch: 1;
+                                        Text { text: "Recent activity"; color: ThemeColors.ink; font-size: 16px; font-weight: 700; letter-spacing: -0.5px; }
+                                        Text { text: root.history-rows.length + " events · kept in your local database"; color: ThemeColors.faint; font-size: 10px; }
+                                    }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        TokenSelect {
+                                            width: 120px;
+                                            model: ["All activity", "Status changes", "Task edits", "New tasks"];
+                                            current-index: root.history-filter;
+                                            selected(index) => { root.history-filter = index; root.history-filter-changed(index); }
+                                        }
+                                    }
+                                }
+                                Rectangle { height: 1px; background: ThemeColors.line; }
+                                for event[i] in root.history-rows: Rectangle {
+                                    min-height: row-lay.preferred-height;
+                                    row-lay := HorizontalLayout {
+                                        padding-top: 17px;
+                                        padding-bottom: 15px;
+                                        padding-left: 4px;
+                                        padding-right: 4px;
+                                        spacing: 11px;
+                                        Text { width: 55px; text: event.date; color: ThemeColors.faint; font-size: 10px; }
+                                        KindChip { kind: event.kind; y: 0; }
+                                        VerticalLayout {
+                                            spacing: 4px;
+                                            horizontal-stretch: 1;
+                                            padding-top: 2px;
+                                            Text { text: event.task-title; color: ThemeColors.ink; font-size: 11px; font-weight: 700; wrap: word-wrap; }
+                                            Text { text: event.summary; color: ThemeColors.ink; font-size: 11px; wrap: word-wrap; }
+                                        }
+                                        Text { text: event.time; color: ThemeColors.faint; font-size: 10px; }
+                                    }
+                                    if i < root.history-rows.length - 1: Rectangle { y: parent.height - 1px; height: 1px; background: ThemeColors.line; }
+                                }
+                                if root.history-rows.length == 0: Text { height: 60px; text: "Nothing recorded yet."; color: ThemeColors.faint; font-size: 11px; vertical-alignment: center; }
+                            }
+                        }
+                        Footer { }
                     }
                 }
             }
         }
     }
-}
 
-component ActionButton inherits FocusScope {
-    in property <string> label;
-    callback activated();
-    width: 70px;
-    height: 38px;
-    accessible-role: button;
-    accessible-label: root.label;
-    Rectangle {
-        width: parent.width;
-        height: parent.height;
-        background: ThemeColors.accent;
-        border-radius: 7px;
-        border-color: ThemeColors.foreground;
-        border-width: root.has-focus ? 2px : 0px;
-        Text {
-            text: root.label;
-            color: ThemeColors.accent-foreground;
-            font-size: 13px;
-            font-weight: 600;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-        TouchArea {
-            width: parent.width;
-            height: parent.height;
-            clicked => root.activated();
-        }
+    // ── Sidebar drawer (narrow windows) ──
+    if root.narrow && !root.sidebar-collapsed: Rectangle {
+        background: ThemeColors.paper.darker(0.35).transparentize(0.5);
+        TouchArea { clicked => { root.sidebar-collapsed = true; } }
     }
-    KeyBinding { keys: @keys(Return); activated => root.activated(); }
-    KeyBinding { keys: @keys(Space); activated => root.activated(); }
-}
+    if root.narrow && !root.sidebar-collapsed: Sidebar {
+        x: 0px;
+        y: 0px;
+        height: root.height;
+        view <=> root.view;
+        open-count: root.open-count;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: ThemeColors.dialog-shadow;
+        navigated => { root.sidebar-collapsed = true; }
+    }
 
-component TaskCardView inherits FocusScope {
-    in property <TaskCard> task;
-    accessible-role: button;
-    accessible-label: root.task.title;
-    width: 206px;
-    height: card.height;
-    card := Rectangle {
-        width: parent.width;
-        height: content.height + 50px;
-        background: ThemeColors.background;
-        border-color: root.has-focus ? ThemeColors.accent : #ffffff18;
-        border-width: root.has-focus ? 2px : 1px;
-        border-radius: 8px;
-        content := VerticalLayout {
-            x: 10px;
-            y: 10px;
-            width: parent.width - 20px;
-            spacing: 5px;
-            Text { text: root.task.title; color: ThemeColors.foreground; font-size: 14px; font-weight: 600; wrap: word-wrap; }
-            Text { text: root.task.project; color: ThemeColors.muted; font-size: 12px; wrap: word-wrap; visible: root.task.project != ""; }
-            Text { text: root.task.details; color: ThemeColors.muted; font-size: 12px; wrap: word-wrap; visible: root.task.details != ""; }
-            HorizontalLayout {
+    // ── Dialog ──
+    if root.dialog-open: Rectangle {
+        background: ThemeColors.paper.darker(0.35).transparentize(0.35);
+        TouchArea { clicked => { root.close-dialog(); } }
+        Rectangle {
+            width: 520px;
+            height: dlg.preferred-height;
+            border-radius: 20px;
+            background: ThemeColors.surface;
+            drop-shadow-blur: 60px;
+            drop-shadow-offset-y: 24px;
+            drop-shadow-color: ThemeColors.dialog-shadow;
+            TouchArea { }
+            dlg := VerticalLayout {
+                padding: 24px;
+                padding-top: 22px;
                 spacing: 8px;
-                Text { text: root.task.priority; color: root.task.priority == "H" ? ThemeColors.priority-high : root.task.priority == "L" ? ThemeColors.priority-low : ThemeColors.priority-medium; font-size: 11px; font-weight: 700; }
-                Text { text: root.task.due-date; color: ThemeColors.muted; font-size: 11px; }
+                HorizontalLayout {
+                    VerticalLayout {
+                        spacing: 6px;
+                        horizontal-stretch: 1;
+                        Eyebrow { text: root.edit-id == "" ? "NEW TASK" : "EDIT TASK"; }
+                        Text { text: root.edit-id == "" ? "Get it out of your head." : "Make it right."; color: ThemeColors.ink; font-size: 22px; font-weight: 700; letter-spacing: -0.8px; }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        TextButton { label: "✕"; font-size: 16px; clicked => { root.close-dialog(); } }
+                    }
+                }
+                Rectangle { height: 8px; }
+                FieldLabel { label: "What needs doing?"; }
+                title-input := Input {
+                    placeholder: "e.g. Book the dentist, fix the build, buy oat milk…";
+                    font-size: 14px;
+                    text <=> root.edit-title;
+                    accepted => { root.save-task(root.edit-id, root.edit-title, root.edit-details, root.edit-priority, root.edit-status, root.edit-project, root.edit-due-date); }
+                    escape => { root.close-dialog(); }
+                }
+                Rectangle { height: 4px; }
+                HorizontalLayout {
+                    spacing: 13px;
+                    VerticalLayout {
+                        spacing: 8px;
+                        FieldLabel { label: "Importance"; }
+                        TokenSelect {
+                            height: 38px;
+                            model: ["High — must do", "Medium — should do", "Low — nice to have"];
+                            current-index: root.edit-priority;
+                            selected(index) => { root.edit-priority = index; }
+                        }
+                    }
+                    VerticalLayout {
+                        spacing: 8px;
+                        FieldLabel { label: "Put it in"; }
+                        TokenSelect {
+                            height: 38px;
+                            model: Api.status-labels;
+                            current-index: root.edit-status;
+                            selected(index) => { root.edit-status = index; }
+                        }
+                    }
+                }
+                Rectangle { height: 4px; }
+                HorizontalLayout {
+                    spacing: 13px;
+                    VerticalLayout {
+                        spacing: 8px;
+                        FieldLabel { label: "Due date"; optional: true; }
+                        Input { placeholder: "YYYY-MM-DD"; text <=> root.edit-due-date; escape => { root.close-dialog(); } }
+                    }
+                    VerticalLayout {
+                        spacing: 8px;
+                        FieldLabel { label: "Area or project"; optional: true; }
+                        Input { placeholder: "Home, work, health…"; text <=> root.edit-project; escape => { root.close-dialog(); } }
+                    }
+                }
+                Rectangle { height: 4px; }
+                FieldLabel { label: "Notes"; optional: true; }
+                Input { multiline: true; placeholder: "A next step, a link, or enough context to remember…"; text <=> root.edit-details; escape => { root.close-dialog(); } }
+                if root.dialog-error != "": Text { text: root.dialog-error; color: ThemeColors.red; font-size: 11px; wrap: word-wrap; }
+                Rectangle { height: 22px; }
+                HorizontalLayout {
+                    spacing: 18px;
+                    alignment: end;
+                    VerticalLayout { alignment: center; TextButton { label: "Cancel"; font-size: 12px; clicked => { root.close-dialog(); } } }
+                    PrimaryButton {
+                        height: 38px;
+                        show-plus: false;
+                        label: "Save task";
+                        font-size: 14px;
+                        clicked => { root.save-task(root.edit-id, root.edit-title, root.edit-details, root.edit-priority, root.edit-status, root.edit-project, root.edit-due-date); }
+                    }
+                }
             }
-        }
-        DragArea {
-            width: parent.width;
-            height: parent.height;
-            data: Api.make-transfer(root.task.id);
-            allow-move: true;
-            TouchArea {
-                width: parent.width;
-                height: parent.height;
-                clicked => Api.select-task(root.task.id);
-            }
-            Rectangle { x: parent.width - 20px; y: 6px; width: 14px; height: 20px; background: #ffffff22; border-radius: 3px; }
         }
     }
-    KeyBinding { keys: @keys(Return); activated => Api.select-task(root.task.id); }
-    KeyBinding { keys: @keys(Space); activated => Api.select-task(root.task.id); }
+
+    // ── Toast ──
+    if root.toast != "": Rectangle {
+        y: parent.height - 64px;
+        x: 244px + (parent.width - 244px - self.width) / 2;
+        width: min(toast-text.preferred-width + 36px, parent.width - 300px);
+        height: 38px;
+        border-radius: 12px;
+        background: ThemeColors.ink;
+        drop-shadow-blur: 20px;
+        drop-shadow-offset-y: 6px;
+        drop-shadow-color: ThemeColors.toast-shadow;
+        toast-text := Text {
+            width: parent.width - 36px;
+            text: root.toast;
+            color: ThemeColors.paper;
+            font-size: 12px;
+            overflow: elide;
+            horizontal-alignment: center;
+        }
+    }
+
+    init => { keys.focus(); }
 }

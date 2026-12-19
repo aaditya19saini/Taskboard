@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f3ee">
+  <title>Taskboard — your local tracker</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="#overview" aria-label="Taskboard home">
+        <span class="brand-mark"><span></span><span></span><span></span></span>
+        <span><b>Taskboard</b><small>your own little system</small></span>
+      </a>
+      <button class="primary-button sidebar-add" id="new-task-side"><span class="plus">+</span> Add a task <kbd>N</kbd></button>
+      <div class="nav-label">WORKSPACE</div>
+      <nav class="main-nav" aria-label="Main navigation">
+        <button class="nav-item active" data-view="overview"><span class="nav-icon">◫</span> Overview <span class="nav-count" id="nav-open">0</span></button>
+        <button class="nav-item" data-view="board"><span class="nav-icon">▦</span> Board</button>
+        <button class="nav-item" data-view="history"><span class="nav-icon">↗</span> History</button>
+      </nav>
+      <div class="sidebar-spacer"></div>
+      <div class="sidebar-card">
+        <div class="local-dot"></div>
+        <div><b>Stored on this device</b><span>No account. No cloud.</span></div>
+      </div>
+      <div class="sidebar-footer"><span>LOCAL TASKBOARD</span><button id="backup-button" class="text-button">Download backup</button></div>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar">
+        <div class="crumb"><span>Personal</span><i>/</i><b id="view-crumb">Overview</b></div>
+        <div class="top-actions">
+          <label class="search-box"><span>⌕</span><input id="search" type="search" placeholder="Find a task…" autocomplete="off"><kbd>/</kbd></label>
+          <button class="primary-button top-add" id="new-task-top"><span class="plus">+</span> New task</button>
+        </div>
+      </header>
+
+      <section id="overview-view" class="view-panel">
+        <div class="page-heading">
+          <div><div class="eyebrow" id="today-label">YOUR SPACE</div><h1>Keep things moving.</h1><p>Important, ordinary, ridiculous — it all gets a place.</p></div>
+          <div class="heading-mark"><span>✳</span><small>One step at a time</small></div>
+        </div>
+        <div class="stat-grid">
+          <article class="stat-card stat-open"><div class="stat-top"><span class="stat-icon">◎</span><span class="stat-label">IN MOTION</span></div><strong id="stat-open">0</strong><span class="stat-foot">tasks still open</span></article>
+          <article class="stat-card stat-due"><div class="stat-top"><span class="stat-icon">◷</span><span class="stat-label">COMING UP</span></div><strong id="stat-due">0</strong><span class="stat-foot">due in the next 7 days</span></article>
+          <article class="stat-card stat-overdue"><div class="stat-top"><span class="stat-icon">↗</span><span class="stat-label">PAST DUE</span></div><strong id="stat-overdue">0</strong><span class="stat-foot">open tasks past deadline</span></article>
+          <article class="stat-card stat-done"><div class="stat-top"><span class="stat-icon">✓</span><span class="stat-label">DONE THIS MONTH</span></div><strong id="stat-done">0</strong><span class="stat-foot">small wins count too</span></article>
+        </div>
+        <div class="overview-grid">
+          <section class="panel focus-panel">
+            <div class="panel-heading"><div><div class="eyebrow">WHAT'S NEXT</div><h2>Your focus</h2></div><button class="quiet-button" data-open-board>View board <span>→</span></button></div>
+            <div class="focus-tabs" role="tablist"><button class="focus-tab active" data-focus="do">Do now <span id="do-count">0</span></button><button class="focus-tab" data-focus="inbox">Inbox <span id="inbox-count">0</span></button><button class="focus-tab" data-focus="next">Next <span id="next-count">0</span></button></div>
+            <div id="focus-list" class="task-list"></div>
+            <button class="add-inline" id="add-inline"><span>+</span> Add something to the list</button>
+          </section>
+          <section class="panel activity-panel">
+            <div class="panel-heading"><div><div class="eyebrow">RECENT MOVEMENT</div><h2>Activity</h2></div><button class="icon-button" data-open-history aria-label="Open full history">↗</button></div>
+            <div id="activity-preview" class="activity-list"></div>
+            <button class="activity-link" data-open-history>See full history <span>→</span></button>
+          </section>
+        </div>
+        <section class="panel parked-panel">
+          <div class="panel-heading"><div><div class="eyebrow">NOT RIGHT NOW</div><h2>Parked for later</h2><p class="panel-subtitle">Out of your way, still easy to find.</p></div><button class="quiet-button" data-open-board>Manage <span>→</span></button></div>
+          <div id="later-preview" class="parked-row"></div>
+        </section>
+      </section>
+
+      <section id="board-view" class="view-panel hidden">
+        <div class="page-heading compact-heading"><div><div class="eyebrow">ALL YOUR TASKS</div><h1>The board</h1><p>Move things as your priorities change. Dropping a task is progress too.</p></div><div class="board-controls"><select id="board-filter" aria-label="Filter board"><option value="active">Active tasks</option><option value="all">Everything</option><option value="done">Done</option><option value="dropped">Dropped</option></select></div></div>
+        <div class="board-scroll"><div id="board" class="board"></div></div>
+      </section>
+
+      <section id="history-view" class="view-panel hidden">
+        <div class="page-heading compact-heading"><div><div class="eyebrow">YOUR PAPER TRAIL</div><h1>History</h1><p>A record of what changed, when it changed, and what you finished.</p></div><div class="history-badge"><span>↗</span> Saved locally</div></div>
+        <section class="panel history-panel"><div class="history-toolbar"><div><h2>Recent activity</h2><span id="history-count" class="muted">Every move is kept</span></div><select id="history-filter"><option value="all">All activity</option><option value="status">Status changes</option><option value="updated">Task edits</option><option value="created">New tasks</option></select></div><div id="history-list" class="history-list"></div></section>
+      </section>
+
+      <footer class="main-footer"><span>Built for one person, and whatever life throws at them.</span><span>Data stays in this folder <i>·</i> <code>data/tasks.sqlite3</code></span></footer>
+    </main>
+  </div>
+
+  <dialog id="task-dialog" class="task-dialog">
+    <form id="task-form" method="dialog">
+      <div class="dialog-head"><div><div class="eyebrow" id="dialog-eyebrow">NEW TASK</div><h2 id="dialog-title">Get it out of your head.</h2></div><button type="button" class="icon-button close-dialog" aria-label="Close">×</button></div>
+      <input type="hidden" id="task-id">
+      <label class="field-label" for="task-title">What needs doing?</label>
+      <input id="task-title" class="title-input" maxlength="240" placeholder="e.g. Book the dentist, fix the build, buy oat milk…" required>
+      <div class="field-grid">
+        <label><span class="field-label">Importance</span><select id="task-priority"><option value="H">High — really matters</option><option value="M" selected>Medium — should do</option><option value="L">Low — if I feel like it</option></select></label>
+        <label><span class="field-label">Put it in</span><select id="task-status"><option value="inbox">Inbox</option><option value="do">Do now</option><option value="next">Next</option><option value="waiting">Waiting</option><option value="later">Later</option><option value="done">Done</option><option value="dropped">Dropped</option></select></label>
+      </div>
+      <div class="field-grid">
+        <label><span class="field-label">Due date <em>optional</em></span><input id="task-due" type="date"></label>
+        <label><span class="field-label">Area or project <em>optional</em></span><input id="task-project" maxlength="100" placeholder="Home, work, health…"></label>
+      </div>
+      <label class="field-label" for="task-details">Notes <em>optional</em></label>
+      <textarea id="task-details" rows="3" maxlength="5000" placeholder="A next step, a link, or enough context to remember…"></textarea>
+      <div class="form-error" id="form-error" role="alert"></div>
+      <div class="dialog-actions"><button type="button" class="quiet-button cancel-dialog">Cancel</button><button type="submit" class="primary-button"><span class="save-label">Save task</span></button></div>
+    </form>
+  </dialog>
+  <div id="toast" class="toast" role="status"></div>
+  <script src="/app.js" defer></script>
+</body>
+</html>

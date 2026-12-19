@@ -6,7 +6,7 @@ edition = "2024"
 [dependencies]
 chrono = "0.4"
 notify = "8"
-rusqlite = { version = "0.37", features = ["backup", "bundled"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
 slint = "1.18"
 uuid = { version = "1", features = ["v4"] }
 
